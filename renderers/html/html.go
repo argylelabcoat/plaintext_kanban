@@ -1,61 +1,98 @@
 package html
 
 import (
-	"argylelabcoat/plaintext/kanban/db"
 	"bytes"
+	"html/template"
+
+	"argylelabcoat/plaintext/kanban/db"
 	"github.com/yuin/goldmark"
 )
 
 type HtmlRenderer struct{}
 
-func (hr *HtmlRenderer) RenderTask(task *db.Task) (data []byte, err error) {
-	var buf bytes.Buffer
-	var descbuf bytes.Buffer
-	if err = goldmark.Convert([]byte(task.Description), &descbuf); err != nil {
-		return
-	}
-	task.Description = descbuf.String()
-	err = taskTemplate.Execute(&buf, task)
-	if nil != err {
-		return
-	}
-	data = buf.Bytes()
-	return
+type renderableTask struct {
+	Title        string
+	AssignedTo   string
+	Description  template.HTML
+	ProjectName  string
+	ProjectColor template.CSS
+	Due          string
 }
 
-func (hr *HtmlRenderer) RenderProject(project *db.Project) (data []byte, err error) {
+type renderableColumn struct {
+	Title string
+	Tasks []renderableTask
+}
+
+type renderableProject struct {
+	Name  string
+	Color template.CSS
+}
+
+type renderableBoard struct {
+	Name     string
+	Projects []renderableProject
+	Columns  []renderableColumn
+}
+
+func toRenderable(task *db.Task) (renderableTask, error) {
+	var desc bytes.Buffer
+	if err := goldmark.Convert([]byte(task.Description), &desc); err != nil {
+		return renderableTask{}, err
+	}
+	color := task.ProjectColor
+	if color == "" {
+		color = "#64748b"
+	}
+	return renderableTask{
+		Title: task.Title, AssignedTo: task.AssignedTo,
+		Description: template.HTML(desc.String()),
+		ProjectName: task.ProjectName, ProjectColor: template.CSS(color),
+		Due: task.Due,
+	}, nil
+}
+
+func (hr *HtmlRenderer) RenderTask(task *db.Task) ([]byte, error) {
+	rt, err := toRenderable(task)
+	if err != nil {
+		return nil, err
+	}
 	var buf bytes.Buffer
-
-	var tasksBuf bytes.Buffer
-	for status := db.Backlog; status <= db.Done; status++ {
-		columnName := db.Statuses[status]
-		tasks := project.Board[columnName]
-		var colbuf bytes.Buffer
-		for _, task := range tasks {
-			var taskB []byte
-			taskB, err = hr.RenderTask(&task)
-			colbuf.Write(taskB)
-		}
-		var coltxt string = colbuf.String()
-		column := &renderableColumn{
-			Title: columnName,
-			Tasks: coltxt,
-		}
-		err = columnTemplate.Execute(&tasksBuf, column)
-		if nil != err {
-			return
-		}
+	if err := taskTemplate.Execute(&buf, rt); err != nil {
+		return nil, err
 	}
+	return buf.Bytes(), nil
+}
 
-	rProject := &renderableProject{
-		Name:    project.Name,
-		Columns: tasksBuf.String(),
+func (hr *HtmlRenderer) RenderBoard(board *db.Board) ([]byte, error) {
+	rb := renderableBoard{Name: board.Name}
+	for _, p := range board.Projects {
+		rb.Projects = append(rb.Projects, renderableProject{Name: p.Name, Color: template.CSS(p.Color)})
 	}
+	for _, col := range db.ColumnOrder {
+		tasks := board.Columns[col]
+		if col == "done" && len(tasks) == 0 {
+			continue
+		}
+		rc := renderableColumn{Title: db.ColumnLabels[col]}
+		for i := range tasks {
+			rt, err := toRenderable(&tasks[i])
+			if err != nil {
+				return nil, err
+			}
+			rc.Tasks = append(rc.Tasks, rt)
+		}
+		rb.Columns = append(rb.Columns, rc)
+	}
+	var buf bytes.Buffer
+	if err := boardTemplate.Execute(&buf, rb); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
 
-	err = projectTemplate.Execute(&buf, rProject)
-	if nil != err {
-		return
-	}
-	data = buf.Bytes()
-	return
+func (hr *HtmlRenderer) RenderProject(project *db.Project) ([]byte, error) {
+	return hr.RenderBoard(&db.Board{
+		Name: project.Name, Projects: []*db.Project{project}, Columns: project.Board,
+	})
 }

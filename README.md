@@ -1,50 +1,68 @@
 # plaintext_kanban
 
-This is a simple cli tool for rendering a "task board" from a directory structure of markdown files.
+A simple CLI tool for rendering a color-coded "task board" from a
+directory structure of markdown files. Cards from every project are
+mixed into shared status columns, color-coded by project.
 
-
-## Usage 
+## Usage
 
 ```sh
-./kanban render [project path] [output html path]
+./kanban render [projects root or single project path] [output html path]
 ```
 
-* TODO: Would be nice to have an init or new sub-command to create the appropriate project directory structure
+Example: `./kanban render ./Projects board.html`
 
 ## Data Format
-Each file equates to a task.  Where the file is within the heirarchy indicates its status.
 
-Within each task file, a header is used for determining additional metadata.  Currently it looks like this:
+Each file is a task. Where the file sits in the hierarchy is its status.
+Each project may carry a `project.md` with its display name and color:
 
 ```
 ---
-Title: Document Design
+Name: House / Workshop
+Color: #d97706
+---
+```
+
+Task frontmatter:
+
+```
+---
+Title: Scrub first block wall
 AssignedTo: @argylelabcoat
+Due: 2026-12-29
+Priority: 1
 ---
 ```
 
-The directory structure looks like this:
+`Due` and `Priority` are optional; cards sort by due date, then
+priority, then title. A task may override `Project`/`Color`, but
+normally those come from `project.md`. Projects without a color get
+one from a default palette.
 
-* ProjectName/
-  * backlog/
-    * task_a.md
-    * task_b.md
-  * active/
-    * task_a.md
-    * task_b.md
-  * verify/
-    * task_a.md
-    * task_b.md
-  * done/
-    * task_a.md
-    * task_b.md
+Directory structure:
+
+* Projects/
+  * house/
+    * project.md
+    * now/
+    * next/
+    * blocked/
+    * later/
+    * parked/
+    * done/
+  * epyc/
+    * project.md
+    * now/
+    * ...
+
+Legacy status directories still load: `active` maps to `now`,
+`verify` to `next`, and `backlog` to `later`. Missing status
+directories are fine.
 
 ## Building
 
-Currently set to use Go 1.16
-
-build simply with:
-
 ```sh
 go build
+go test ./...
 ```
